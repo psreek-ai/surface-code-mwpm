@@ -1,0 +1,16 @@
+# Compiled binaries and build artifacts
+surface_code
+*.o
+*.out
+*.exe
+
+# Python cache
+__pycache__/
+*.pyc
+.pytest_cache/
+
+# OS / editor noise
+.DS_Store
+*.swp
+.vscode/
+.idea/

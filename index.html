@@ -1,0 +1,1383 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Surface Code QEC &amp; Exact Edmonds Blossom MWPM Decoder</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <style>
+    :root {
+      color-scheme: light dark;
+      --bg-page: #f8fafc;
+      --bg-surface: #ffffff;
+      --bg-subtle: #f1f5f9;
+      --border-color: #e2e8f0;
+      --border-strong: #cbd5e1;
+      --text-primary: #0f172a;
+      --text-secondary: #475569;
+      --text-muted: #64748b;
+      --z-plaq: #dbeafe;
+      --z-plaq-stroke: #93c5fd;
+      --z-defect: #fde68a;
+      --z-defect-stroke: #d97706;
+      --x-plaq: #fefce8;
+      --x-plaq-stroke: #e2e8f0;
+      --qubit-fill: #ffffff;
+      --qubit-stroke: #475569;
+      --chart-grid: #e2e8f0;
+      --chart-axis: #475569;
+      --thresh-band: rgba(245, 158, 11, 0.14);
+      --accent: #2563eb;
+      --accent-hover: #1d4ed8;
+    }
+
+    @media (prefers-color-scheme: dark) {
+      :root:not([data-theme="light"]) {
+        --bg-page: #0b1120;
+        --bg-surface: #111827;
+        --bg-subtle: #1e293b;
+        --border-color: #1f2937;
+        --border-strong: #334155;
+        --text-primary: #f1f5f9;
+        --text-secondary: #cbd5e1;
+        --text-muted: #94a3b8;
+        --z-plaq: rgba(59, 130, 246, 0.22);
+        --z-plaq-stroke: rgba(96, 165, 250, 0.45);
+        --z-defect: rgba(245, 158, 11, 0.36);
+        --z-defect-stroke: #fbbf24;
+        --x-plaq: rgba(250, 204, 21, 0.06);
+        --x-plaq-stroke: rgba(148, 163, 184, 0.18);
+        --qubit-fill: #1e293b;
+        --qubit-stroke: #94a3b8;
+        --chart-grid: #1e293b;
+        --chart-axis: #94a3b8;
+        --thresh-band: rgba(245, 158, 11, 0.16);
+        --accent: #3b82f6;
+        --accent-hover: #60a5fa;
+      }
+    }
+
+    :root[data-theme="dark"] {
+      --bg-page: #0b1120;
+      --bg-surface: #111827;
+      --bg-subtle: #1e293b;
+      --border-color: #1f2937;
+      --border-strong: #334155;
+      --text-primary: #f1f5f9;
+      --text-secondary: #cbd5e1;
+      --text-muted: #94a3b8;
+      --z-plaq: rgba(59, 130, 246, 0.22);
+      --z-plaq-stroke: rgba(96, 165, 250, 0.45);
+      --z-defect: rgba(245, 158, 11, 0.36);
+      --z-defect-stroke: #fbbf24;
+      --x-plaq: rgba(250, 204, 21, 0.06);
+      --x-plaq-stroke: rgba(148, 163, 184, 0.18);
+      --qubit-fill: #1e293b;
+      --qubit-stroke: #94a3b8;
+      --chart-grid: #1e293b;
+      --chart-axis: #94a3b8;
+      --thresh-band: rgba(245, 158, 11, 0.16);
+      --accent: #3b82f6;
+      --accent-hover: #60a5fa;
+    }
+
+    body {
+      background-color: var(--bg-page);
+      color: var(--text-primary);
+      font-family: ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      transition: background-color 0.2s ease, color 0.2s ease;
+    }
+
+    .card {
+      background-color: var(--bg-surface);
+      border: 1px solid var(--border-color);
+    }
+
+    .subtle-box {
+      background-color: var(--bg-subtle);
+      border: 1px solid var(--border-color);
+    }
+
+    .qubit-hit {
+      cursor: pointer;
+      transition: transform 0.12s ease;
+    }
+
+    .qubit-hit:hover .qubit-ring {
+      stroke-width: 3.2;
+      filter: drop-shadow(0 0 4px rgba(59, 130, 246, 0.55));
+    }
+
+    @keyframes pulseDefect {
+      0%, 100% { transform: scale(1); opacity: 1; }
+      50% { transform: scale(1.14); opacity: 0.85; }
+    }
+
+    .defect-diamond {
+      transform-box: fill-box;
+      transform-origin: center;
+      animation: pulseDefect 2.2s ease-in-out infinite;
+    }
+
+    .mono {
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+    }
+  </style>
+</head>
+<body class="min-h-screen antialiased">
+
+  <!-- Header -->
+  <header class="border-b" style="border-color: var(--border-color); background-color: var(--bg-surface);">
+    <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-4 flex flex-wrap items-center justify-between gap-4">
+      <div>
+        <div class="flex items-center gap-2.5">
+          <span class="inline-flex items-center justify-center w-8 h-8 rounded-lg bg-blue-600 text-white font-bold text-sm shadow-sm">Q</span>
+          <h1 class="text-xl sm:text-2xl font-bold tracking-tight">Rotated Surface Code &amp; Exact MWPM Decoder</h1>
+        </div>
+        <p class="text-xs sm:text-sm mt-1" style="color: var(--text-secondary);">
+          Zero-dependency C++17 / JS Edmonds' Primal-Dual Weighted Blossom Algorithm · Code-Capacity Fault-Tolerance Threshold
+        </p>
+      </div>
+      <div class="flex items-center gap-2.5">
+        <button id="themeToggle" type="button"
+          class="px-3 py-1.5 rounded-lg text-xs font-medium border transition hover:opacity-85"
+          style="border-color: var(--border-strong); background-color: var(--bg-subtle); color: var(--text-primary);">
+          Toggle Theme
+        </button>
+        <a href="https://github.com/psreek-ai/surface-code-mwpm" target="_blank" rel="noopener noreferrer"
+          class="px-3.5 py-1.5 rounded-lg text-xs font-semibold bg-blue-600 hover:bg-blue-700 text-white transition shadow-sm">
+          GitHub Repo &rarr;
+        </a>
+      </div>
+    </div>
+  </header>
+
+  <main class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6 space-y-6">
+
+    <!-- Verification KPI Strip -->
+    <section class="grid grid-cols-2 lg:grid-cols-4 gap-3">
+      <div class="card rounded-xl p-3.5">
+        <div class="text-xs font-medium" style="color: var(--text-muted);">Blossom vs Bitmask DP</div>
+        <div class="text-lg font-bold mt-0.5 text-emerald-600 dark:text-emerald-400 mono">260 / 260 Exact</div>
+        <div class="text-[11px]" style="color: var(--text-muted);">0 discrepancies (200 dense + 60 twin)</div>
+      </div>
+      <div class="card rounded-xl p-3.5">
+        <div class="text-xs font-medium" style="color: var(--text-muted);">Exhaustive t &le; &lfloor;(d&minus;1)/2&rfloor;</div>
+        <div class="text-lg font-bold mt-0.5 text-emerald-600 dark:text-emerald-400 mono">100.00% Recovery</div>
+        <div class="text-[11px]" style="color: var(--text-muted);">19,983 exhaustive cases (d=3, 5, 7)</div>
+      </div>
+      <div class="card rounded-xl p-3.5">
+        <div class="text-xs font-medium" style="color: var(--text-muted);">Code-Capacity Threshold</div>
+        <div class="text-lg font-bold mt-0.5 text-amber-600 dark:text-amber-400 mono">p<sub>th</sub> &approx; 10.3%</div>
+        <div class="text-[11px]" style="color: var(--text-muted);">Finite-d (5&ndash;11) crossing ~9.5%</div>
+      </div>
+      <div class="card rounded-xl p-3.5">
+        <div class="text-xs font-medium" style="color: var(--text-muted);">Monte Carlo Dataset</div>
+        <div class="text-lg font-bold mt-0.5 text-blue-600 dark:text-blue-400 mono">700,000 Shots</div>
+        <div class="text-[11px]" style="color: var(--text-muted);">20,000 shots/pt · d=3..11 · C++17+OMP</div>
+      </div>
+    </section>
+
+    <!-- Main Interactive Grid -->
+    <section class="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+
+      <!-- Left: Interactive Surface Code Lattice -->
+      <div class="lg:col-span-7 card rounded-2xl p-4 sm:p-5 space-y-4">
+        <div class="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h2 class="text-base sm:text-lg font-bold">Interactive Rotated Surface Code</h2>
+            <p class="text-xs" style="color: var(--text-muted);">
+              Click any data qubit to toggle an <span class="font-semibold text-red-500">X error</span>. Z-stabilizers detect odd parity live.
+            </p>
+          </div>
+          <!-- Distance selector -->
+          <div class="flex items-center gap-1 p-1 rounded-xl subtle-box" role="group" aria-label="Code distance">
+            <button data-d="3" class="dist-btn px-3 py-1 rounded-lg text-xs font-bold transition">d=3</button>
+            <button data-d="5" class="dist-btn px-3 py-1 rounded-lg text-xs font-bold transition">d=5</button>
+            <button data-d="7" class="dist-btn px-3 py-1 rounded-lg text-xs font-bold transition">d=7</button>
+            <button data-d="9" class="dist-btn px-3 py-1 rounded-lg text-xs font-bold transition">d=9</button>
+          </div>
+        </div>
+
+        <!-- Controls Toolbar -->
+        <div class="flex flex-wrap items-center gap-2.5 pt-1">
+          <button id="btnNoise" type="button"
+            class="px-3.5 py-2 rounded-xl text-xs font-semibold bg-amber-500 hover:bg-amber-600 text-white transition shadow-sm">
+            Inject Random Noise (p=<span id="noiseBtnLabel">8%</span>)
+          </button>
+          <button id="btnDecode" type="button"
+            class="px-3.5 py-2 rounded-xl text-xs font-semibold bg-teal-600 hover:bg-teal-700 text-white transition shadow-sm">
+            Decode (Exact MWPM)
+          </button>
+          <button id="btnDemo" type="button"
+            class="px-3 py-2 rounded-xl text-xs font-semibold border transition hover:opacity-85"
+            style="border-color: var(--border-strong); background-color: var(--bg-subtle);">
+            d=7 Degenerate Demo
+          </button>
+          <button id="btnClear" type="button"
+            class="px-3 py-2 rounded-xl text-xs font-semibold border transition hover:opacity-85"
+            style="border-color: var(--border-strong); background-color: var(--bg-subtle);">
+            Reset
+          </button>
+          <div class="flex items-center gap-2 ml-auto text-xs" style="color: var(--text-secondary);">
+            <label for="pSlider" class="font-medium">p:</label>
+            <input id="pSlider" type="range" min="2" max="15" step="0.5" value="8" class="w-24 accent-blue-600" />
+            <span id="pVal" class="mono font-semibold w-10 text-right">8.0%</span>
+          </div>
+        </div>
+
+        <!-- Status Verdict Banner -->
+        <div id="statusBanner" class="rounded-xl px-4 py-2.5 text-xs sm:text-sm font-medium flex flex-wrap items-center justify-between gap-2 subtle-box">
+          <span id="statusText">No errors injected. Click data qubits or inject random noise to begin.</span>
+          <span id="statusMeta" class="mono text-xs" style="color: var(--text-muted);">d=7 · 49 qubits · 24 Z-stabs · t=3</span>
+        </div>
+
+        <!-- SVG Lattice Viewport -->
+        <div class="w-full rounded-xl overflow-hidden border flex items-center justify-center p-2"
+             style="border-color: var(--border-color); background-color: var(--bg-page);">
+          <svg id="latticeSvg" viewBox="0 0 560 520" class="w-full max-w-[540px] h-auto select-none"></svg>
+        </div>
+
+        <!-- Legend -->
+        <div class="flex flex-wrap items-center justify-center gap-x-5 gap-y-2 text-xs pt-1" style="color: var(--text-secondary);">
+          <span class="inline-flex items-center gap-1.5">
+            <span class="w-3.5 h-3.5 rounded-full bg-red-500 border border-red-800 inline-block"></span> X Error
+          </span>
+          <span class="inline-flex items-center gap-1.5">
+            <span class="w-3.5 h-3.5 rounded-full bg-teal-100 border-2 border-teal-700 inline-block"></span> MWPM Correction
+          </span>
+          <span class="inline-flex items-center gap-1.5">
+            <span class="w-3 h-3 rotate-45 bg-amber-500 border border-amber-800 inline-block"></span> Z-Syndrome Defect
+          </span>
+          <span class="inline-flex items-center gap-1.5">
+            <span class="w-5 h-1 rounded bg-teal-600 inline-block"></span> Pair Match
+          </span>
+          <span class="inline-flex items-center gap-1.5">
+            <span class="w-5 h-1 rounded bg-violet-600 inline-block"></span> Boundary Match
+          </span>
+        </div>
+      </div>
+
+      <!-- Right: Verified Threshold Curve + Live Telemetry -->
+      <div class="lg:col-span-5 space-y-6">
+
+        <!-- Live Threshold Chart -->
+        <div class="card rounded-2xl p-4 sm:p-5 space-y-3">
+          <div class="flex items-start justify-between gap-2">
+            <div>
+              <h2 class="text-base sm:text-lg font-bold">Verified Threshold Curve</h2>
+              <p class="text-xs" style="color: var(--text-muted);">
+                C++17 Monte Carlo log-scale p<sub>L</sub> vs p (20,000 shots/pt). Hover points for 95% CI.
+              </p>
+            </div>
+            <span id="highlightBadge" class="mono text-[11px] font-bold px-2.5 py-1 rounded-full bg-blue-100 text-blue-800 dark:bg-blue-900/50 dark:text-blue-200">
+              Active: d=7
+            </span>
+          </div>
+
+          <div class="relative rounded-xl border p-2" style="border-color: var(--border-color); background-color: var(--bg-page);">
+            <svg id="thresholdSvg" viewBox="0 0 480 340" class="w-full h-auto"></svg>
+            <div id="chartTooltip"
+              class="hidden pointer-events-none absolute z-20 px-2.5 py-1.5 rounded-lg text-[11px] shadow-lg border mono"
+              style="background-color: var(--bg-surface); border-color: var(--border-strong); color: var(--text-primary);">
+            </div>
+          </div>
+
+          <div class="flex flex-wrap items-center justify-between gap-2 text-[11px] px-1" style="color: var(--text-muted);">
+            <span>Below p<sub>th</sub>: p<sub>L</sub> drops exponentially with d</span>
+            <span>Above p<sub>th</sub>: larger d degrades p<sub>L</sub></span>
+          </div>
+        </div>
+
+        <!-- Decoding Telemetry & Math Summary -->
+        <div class="card rounded-2xl p-4 sm:p-5 space-y-3">
+          <h3 class="text-sm font-bold">Live Decoding Telemetry</h3>
+          <div class="grid grid-cols-2 gap-2.5 text-xs">
+            <div class="subtle-box rounded-xl p-2.5">
+              <div style="color: var(--text-muted);">Injected X Errors</div>
+              <div id="statErrors" class="text-base font-bold mono mt-0.5">0</div>
+            </div>
+            <div class="subtle-box rounded-xl p-2.5">
+              <div style="color: var(--text-muted);">Active Z-Defects</div>
+              <div id="statDefects" class="text-base font-bold mono mt-0.5">0</div>
+            </div>
+            <div class="subtle-box rounded-xl p-2.5">
+              <div style="color: var(--text-muted);">MWPM Chain Weight</div>
+              <div id="statWeight" class="text-base font-bold mono mt-0.5">&mdash;</div>
+            </div>
+            <div class="subtle-box rounded-xl p-2.5">
+              <div style="color: var(--text-muted);">Residual Parity (R&middot;Z<sub>L</sub>)</div>
+              <div id="statParity" class="text-base font-bold mono mt-0.5">&mdash;</div>
+            </div>
+          </div>
+          <div class="text-xs leading-relaxed pt-1" style="color: var(--text-secondary);">
+            <strong>Exact Boundary-Twin Reduction:</strong> For <span class="mono">k</span> active defects, the decoder builds a <span class="mono">2k</span>-vertex graph pairing each defect <span class="mono">i</span> to a mirrored boundary twin <span class="mono">i'</span> at weight <span class="mono">dist_boundary(i)</span>, with all twins mutually connected at weight <span class="mono">0</span>, then runs exact O(k&sup3;) Edmonds' Weighted Blossom matching.
+          </div>
+        </div>
+
+      </div>
+    </section>
+  </main>
+
+  <!-- Footer -->
+  <footer class="mt-10 border-t py-6" style="border-color: var(--border-color);">
+    <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 flex flex-wrap items-center justify-between gap-3 text-xs" style="color: var(--text-muted);">
+      <div>
+        Rotated Surface Code QEC &amp; Exact Edmonds Blossom MWPM · Code-Capacity i.i.d. X-Error Model
+      </div>
+      <div>
+        Source &amp; C++17 Verification Suite:
+        <a href="https://github.com/psreek-ai/surface-code-mwpm" target="_blank" rel="noopener noreferrer"
+           class="font-semibold text-blue-600 dark:text-blue-400 hover:underline">
+          https://github.com/psreek-ai/surface-code-mwpm
+        </a>
+      </div>
+    </div>
+  </footer>
+
+<script>
+(() => {
+  "use strict";
+
+  // ===========================================================================
+  // 1. Verified C++17 Monte Carlo Threshold Dataset (20,000 shots per (d, p))
+  // ===========================================================================
+  const VERIFIED_DATA = {
+    shots: 20000,
+    distances: [3, 5, 7, 9, 11],
+    pValues: [0.04, 0.06, 0.08, 0.095, 0.103, 0.115, 0.13],
+    series: {
+      3:  [
+        { p: 0.040, pl: 0.0253, se: 0.00111, def: 0.43 },
+        { p: 0.060, pl: 0.0506, se: 0.00155, def: 0.62 },
+        { p: 0.080, pl: 0.0861, se: 0.00198, def: 0.80 },
+        { p: 0.095, pl: 0.1065, se: 0.00218, def: 0.92 },
+        { p: 0.103, pl: 0.1258, se: 0.00235, def: 0.98 },
+        { p: 0.115, pl: 0.1434, se: 0.00248, def: 1.06 },
+        { p: 0.130, pl: 0.1792, se: 0.00271, def: 1.16 }
+      ],
+      5:  [
+        { p: 0.040, pl: 0.0132, se: 0.00081, def: 1.44 },
+        { p: 0.060, pl: 0.0406, se: 0.00139, def: 2.05 },
+        { p: 0.080, pl: 0.0766, se: 0.00188, def: 2.61 },
+        { p: 0.095, pl: 0.1074, se: 0.00219, def: 2.97 },
+        { p: 0.103, pl: 0.1335, se: 0.00240, def: 3.17 },
+        { p: 0.115, pl: 0.1665, se: 0.00263, def: 3.43 },
+        { p: 0.130, pl: 0.2021, se: 0.00284, def: 3.74 }
+      ],
+      7:  [
+        { p: 0.040, pl: 0.0073, se: 0.00060, def: 3.00 },
+        { p: 0.060, pl: 0.0288, se: 0.00118, def: 4.25 },
+        { p: 0.080, pl: 0.0694, se: 0.00180, def: 5.39 },
+        { p: 0.095, pl: 0.1112, se: 0.00222, def: 6.13 },
+        { p: 0.103, pl: 0.1349, se: 0.00241, def: 6.53 },
+        { p: 0.115, pl: 0.1706, se: 0.00266, def: 7.08 },
+        { p: 0.130, pl: 0.2216, se: 0.00294, def: 7.72 }
+      ],
+      9:  [
+        { p: 0.040, pl: 0.0041, se: 0.00045, def: 5.14 },
+        { p: 0.060, pl: 0.0238, se: 0.00108, def: 7.28 },
+        { p: 0.080, pl: 0.0641, se: 0.00173, def: 9.24 },
+        { p: 0.095, pl: 0.1112, se: 0.00222, def: 10.52 },
+        { p: 0.103, pl: 0.1398, se: 0.00245, def: 11.15 },
+        { p: 0.115, pl: 0.1918, se: 0.00278, def: 12.09 },
+        { p: 0.130, pl: 0.2461, se: 0.00305, def: 13.15 }
+      ],
+      11: [
+        { p: 0.040, pl: 0.0026, se: 0.00036, def: 7.83 },
+        { p: 0.060, pl: 0.0159, se: 0.00088, def: 11.10 },
+        { p: 0.080, pl: 0.0541, se: 0.00160, def: 14.01 },
+        { p: 0.095, pl: 0.1111, se: 0.00222, def: 15.99 },
+        { p: 0.103, pl: 0.1434, se: 0.00248, def: 16.95 },
+        { p: 0.115, pl: 0.1967, se: 0.00281, def: 18.37 },
+        { p: 0.130, pl: 0.2629, se: 0.00311, def: 19.99 }
+      ]
+    }
+  };
+
+  // ===========================================================================
+  // 2. Exact General-Graph MWPM Solver (Edmonds' Primal-Dual Weighted Blossom)
+  // ===========================================================================
+  const INF_COST = 1e12;
+
+  function solveExactMWPM(cost) {
+    const n = cost.length;
+    if (n === 0) return { feasible: true, totalCost: 0, match: [] };
+
+    let maxFinite = 0;
+    for (let i = 0; i < n; i++) {
+      for (let j = i + 1; j < n; j++) {
+        if (cost[i][j] < INF_COST && cost[i][j] > maxFinite) {
+          maxFinite = cost[i][j];
+        }
+      }
+    }
+    const offset = (n + 2) * (maxFinite + 1) + 1;
+
+    const maxNodes = 2 * n + 2;
+    let n_x = n;
+    const g = Array.from({ length: maxNodes }, (_, u) =>
+      Array.from({ length: maxNodes }, (_, v) => ({ u, v, w: 0 }))
+    );
+
+    for (let i = 0; i < n; i++) {
+      for (let j = i + 1; j < n; j++) {
+        if (cost[i][j] < INF_COST) {
+          const w = offset - cost[i][j];
+          g[i + 1][j + 1] = { u: i + 1, v: j + 1, w };
+          g[j + 1][i + 1] = { u: j + 1, v: i + 1, w };
+        }
+      }
+    }
+
+    const lab = new Array(maxNodes).fill(0);
+    const match = new Array(maxNodes).fill(0);
+    const slack = new Array(maxNodes).fill(0);
+    const st = new Array(maxNodes).fill(0);
+    const pa = new Array(maxNodes).fill(0);
+    const S = new Array(maxNodes).fill(0);
+    const vis = new Array(maxNodes).fill(0);
+    const flowerFrom = Array.from({ length: maxNodes }, () => new Array(n + 1).fill(0));
+    const flower = Array.from({ length: maxNodes }, () => []);
+    let q = [];
+    let qHead = 0;
+    let visTimer = 0;
+
+    function eDelta(e) {
+      return lab[e.u] + lab[e.v] - 2 * e.w;
+    }
+
+    function updateSlack(u, x) {
+      if (!slack[x] || eDelta(g[u][x]) < eDelta(g[slack[x]][x])) {
+        slack[x] = u;
+      }
+    }
+
+    function setSlack(x) {
+      slack[x] = 0;
+      for (let u = 1; u <= n; u++) {
+        if (g[u][x].w > 0 && st[u] !== x && S[st[u]] === 0) {
+          updateSlack(u, x);
+        }
+      }
+    }
+
+    function qPush(x) {
+      if (x <= n) q.push(x);
+      else for (const child of flower[x]) qPush(child);
+    }
+
+    function setSt(x, b) {
+      st[x] = b;
+      if (x > n) for (const child of flower[x]) setSt(child, b);
+    }
+
+    function getPr(b, xr) {
+      const fl = flower[b];
+      const pr = fl.indexOf(xr);
+      if (pr % 2 === 1) {
+        let l = 1, r = fl.length - 1;
+        while (l < r) { const t = fl[l]; fl[l] = fl[r]; fl[r] = t; l++; r--; }
+        return fl.length - pr;
+      }
+      return pr;
+    }
+
+    function setMatch(u, v) {
+      match[u] = g[u][v].v;
+      if (u > n) {
+        const e = g[u][v];
+        const xr = flowerFrom[u][e.u];
+        const pr = getPr(u, xr);
+        const fl = flower[u];
+        for (let i = 0; i < pr; i++) setMatch(fl[i], fl[i ^ 1]);
+        setMatch(xr, v);
+        flower[u] = fl.slice(pr).concat(fl.slice(0, pr));
+      }
+    }
+
+    function augmentPath(u, v) {
+      while (true) {
+        const xnv = st[match[u]];
+        setMatch(u, v);
+        if (!xnv) return;
+        setMatch(xnv, st[pa[xnv]]);
+        u = st[pa[xnv]];
+        v = xnv;
+      }
+    }
+
+    function getLca(u, v) {
+      visTimer++;
+      while (u || v) {
+        if (u) {
+          if (vis[u] === visTimer) return u;
+          vis[u] = visTimer;
+          u = st[match[u]];
+          if (u) u = st[pa[u]];
+        }
+        const tmp = u; u = v; v = tmp;
+      }
+      return 0;
+    }
+
+    function addBlossom(u, lca, v) {
+      let b = n + 1;
+      while (b <= n_x && st[b]) b++;
+      if (b > n_x) n_x++;
+
+      lab[b] = 0;
+      S[b] = 0;
+      match[b] = match[lca];
+      flower[b] = [lca];
+
+      for (let x = u; x !== lca; ) {
+        const y = st[match[x]];
+        flower[b].push(x, y);
+        qPush(y);
+        x = st[pa[y]];
+      }
+      let l = 1, r = flower[b].length - 1;
+      while (l < r) { const t = flower[b][l]; flower[b][l] = flower[b][r]; flower[b][r] = t; l++; r--; }
+
+      for (let x = v; x !== lca; ) {
+        const y = st[match[x]];
+        flower[b].push(x, y);
+        qPush(y);
+        x = st[pa[y]];
+      }
+
+      setSt(b, b);
+      for (let x = 1; x <= n_x; x++) {
+        g[b][x] = { u: b, v: x, w: 0 };
+        g[x][b] = { u: x, v: b, w: 0 };
+      }
+      flowerFrom[b].fill(0);
+
+      for (const xs of flower[b]) {
+        for (let x = 1; x <= n_x; x++) {
+          if (g[xs][x].w > 0 && (g[b][x].w === 0 || eDelta(g[xs][x]) < eDelta(g[b][x]))) {
+            g[b][x] = g[xs][x];
+            g[x][b] = g[x][xs];
+          }
+        }
+        for (let x = 1; x <= n; x++) {
+          if (flowerFrom[xs][x]) flowerFrom[b][x] = xs;
+        }
+      }
+      setSlack(b);
+    }
+
+    function expandBlossom(b, endstage) {
+      for (const child of flower[b]) setSt(child, child);
+      if (!endstage && S[b] === 1) {
+        const xr = flowerFrom[b][g[b][pa[b]].u];
+        const pr = getPr(b, xr);
+        const fl = flower[b];
+        for (let i = 0; i < pr; i += 2) {
+          const xs = fl[i], xns = fl[i + 1];
+          pa[xs] = g[xns][xs].u;
+          S[xs] = 1; S[xns] = 0;
+          slack[xs] = 0;
+          setSlack(xns);
+          qPush(xns);
+        }
+        S[xr] = 1;
+        pa[xr] = pa[b];
+        for (let i = pr + 1; i < fl.length; i++) {
+          const xs = fl[i];
+          S[xs] = -1;
+          setSlack(xs);
+        }
+      }
+      st[b] = 0;
+    }
+
+    function onFoundEdge(e) {
+      const u = st[e.u], v = st[e.v];
+      if (S[v] === -1) {
+        pa[v] = e.u;
+        S[v] = 1;
+        const nu = st[match[v]];
+        slack[v] = 0; slack[nu] = 0;
+        S[nu] = 0;
+        qPush(nu);
+      } else if (S[v] === 0) {
+        const lca = getLca(u, v);
+        if (!lca) {
+          augmentPath(u, v);
+          augmentPath(v, u);
+          return true;
+        } else {
+          addBlossom(u, lca, v);
+        }
+      }
+      return false;
+    }
+
+    function matching() {
+      for (let i = 1; i <= n_x; i++) { S[i] = -1; slack[i] = 0; }
+      q = []; qHead = 0;
+
+      for (let x = 1; x <= n_x; x++) {
+        if (st[x] === x && !match[x]) {
+          pa[x] = 0; S[x] = 0; qPush(x);
+        }
+      }
+      if (qHead >= q.length) return false;
+
+      while (true) {
+        while (qHead < q.length) {
+          const u = q[qHead++];
+          if (S[st[u]] === 1) continue;
+          for (let v = 1; v <= n; v++) {
+            if (g[u][v].w > 0 && st[u] !== st[v]) {
+              if (eDelta(g[u][v]) === 0) {
+                if (onFoundEdge(g[u][v])) return true;
+              } else {
+                updateSlack(u, st[v]);
+              }
+            }
+          }
+        }
+
+        let d = Infinity;
+        for (let b = n + 1; b <= n_x; b++) {
+          if (st[b] === b && S[b] === 1) d = Math.min(d, Math.floor(lab[b] / 2));
+        }
+        for (let x = 1; x <= n_x; x++) {
+          if (st[x] === x && slack[x]) {
+            if (S[x] === -1) d = Math.min(d, eDelta(g[slack[x]][x]));
+            else if (S[x] === 0) d = Math.min(d, Math.floor(eDelta(g[slack[x]][x]) / 2));
+          }
+        }
+        for (let u = 1; u <= n; u++) {
+          if (S[st[u]] === 0) {
+            if (lab[u] <= d) return false;
+            d = Math.min(d, lab[u]);
+          }
+        }
+
+        for (let u = 1; u <= n; u++) {
+          if (S[st[u]] === 0) lab[u] -= d;
+          else if (S[st[u]] === 1) lab[u] += d;
+        }
+        for (let b = n + 1; b <= n_x; b++) {
+          if (st[b] === b) {
+            if (S[b] === 0) lab[b] += 2 * d;
+            else if (S[b] === 1) lab[b] -= 2 * d;
+          }
+        }
+
+        q = []; qHead = 0;
+        for (let x = 1; x <= n_x; x++) {
+          if (st[x] === x && slack[x] && st[slack[x]] !== x && eDelta(g[slack[x]][x]) === 0) {
+            if (onFoundEdge(g[slack[x]][x])) return true;
+          }
+        }
+        for (let b = n + 1; b <= n_x; b++) {
+          if (st[b] === b && S[b] === 1 && lab[b] === 0) expandBlossom(b, false);
+        }
+      }
+    }
+
+    for (let u = 0; u <= n; u++) { st[u] = u; flower[u] = []; }
+    let wMax = 0;
+    for (let u = 1; u <= n; u++) {
+      for (let v = 1; v <= n; v++) {
+        flowerFrom[u][v] = (u === v) ? u : 0;
+        if (g[u][v].w > wMax) wMax = g[u][v].w;
+      }
+    }
+    for (let u = 1; u <= n; u++) lab[u] = wMax;
+
+    let nMatches = 0;
+    while (matching()) nMatches++;
+
+    if (nMatches * 2 !== n) return { feasible: false, totalCost: 0, match: [] };
+    const outMatch = new Array(n).fill(-1);
+    let totalCost = 0;
+    for (let u = 1; u <= n; u++) {
+      const v = match[u];
+      outMatch[u - 1] = v - 1;
+      if (u < v) totalCost += cost[u - 1][v - 1];
+    }
+    return { feasible: true, totalCost, match: outMatch };
+  }
+
+  // ===========================================================================
+  // 3. Rotated Planar Surface Code Model (Mirrors C++17 Implementation)
+  // ===========================================================================
+  function createSurfaceCode(d) {
+    const numQubits = d * d;
+    const zStabs = [];
+    const qubitToZ = Array.from({ length: numQubits }, () => []);
+
+    for (let pr = -1; pr <= d - 1; pr++) {
+      for (let pc = 0; pc <= d - 2; pc++) {
+        if (((pr + pc) & 1) !== 0) continue;
+        const id = zStabs.length;
+        const qubits = [];
+        for (let dr = 0; dr <= 1; dr++) {
+          for (let dc = 0; dc <= 1; dc++) {
+            const r = pr + dr, c = pc + dc;
+            if (r >= 0 && r < d && c >= 0 && c < d) {
+              const q = r * d + c;
+              qubits.push(q);
+              qubitToZ[q].push(id);
+            }
+          }
+        }
+        zStabs.push({ id, pr, pc, qubits });
+      }
+    }
+
+    const nZ = zStabs.length;
+    const bLeft = nZ, bRight = nZ + 1;
+    const adj = Array.from({ length: nZ + 2 }, () => []);
+    for (let r = 0; r < d; r++) {
+      for (let c = 0; c < d; c++) {
+        const q = r * d + c;
+        if (c === 0) {
+          const s = qubitToZ[q][0];
+          adj[s].push({ to: bLeft, qubit: q });
+          adj[bLeft].push({ to: s, qubit: q });
+        } else if (c === d - 1) {
+          const s = qubitToZ[q][0];
+          adj[s].push({ to: bRight, qubit: q });
+          adj[bRight].push({ to: s, qubit: q });
+        } else {
+          const [s1, s2] = qubitToZ[q];
+          adj[s1].push({ to: s2, qubit: q });
+          adj[s2].push({ to: s1, qubit: q });
+        }
+      }
+    }
+
+    // All-pairs shortest paths (interior only)
+    const distInternal = Array.from({ length: nZ }, () => new Array(nZ).fill(1e9));
+    const nextNode = Array.from({ length: nZ }, () => new Array(nZ).fill(-1));
+    const nextQubit = Array.from({ length: nZ }, () => new Array(nZ).fill(-1));
+
+    for (let target = 0; target < nZ; target++) {
+      distInternal[target][target] = 0;
+      const bfs = [target];
+      for (let head = 0; head < bfs.length; head++) {
+        const v = bfs[head];
+        for (const e of adj[v]) {
+          if (e.to >= nZ) continue;
+          if (distInternal[e.to][target] === 1e9) {
+            distInternal[e.to][target] = distInternal[v][target] + 1;
+            nextNode[e.to][target] = v;
+            nextQubit[e.to][target] = e.qubit;
+            bfs.push(e.to);
+          }
+        }
+      }
+    }
+
+    // Nearest boundary BFS
+    const distBoundary = new Array(nZ).fill(1e9);
+    const nearestBoundary = new Array(nZ).fill(-1);
+    const parentNode = new Array(nZ).fill(-1);
+    const parentQubit = new Array(nZ).fill(-1);
+    const bq = [];
+    for (const bNode of [bLeft, bRight]) {
+      for (const e of adj[bNode]) {
+        if (distBoundary[e.to] > 1) {
+          distBoundary[e.to] = 1;
+          nearestBoundary[e.to] = bNode;
+          parentNode[e.to] = bNode;
+          parentQubit[e.to] = e.qubit;
+          bq.push(e.to);
+        }
+      }
+    }
+    for (let head = 0; head < bq.length; head++) {
+      const v = bq[head];
+      for (const e of adj[v]) {
+        if (e.to >= nZ) continue;
+        if (distBoundary[e.to] > distBoundary[v] + 1) {
+          distBoundary[e.to] = distBoundary[v] + 1;
+          nearestBoundary[e.to] = nearestBoundary[v];
+          parentNode[e.to] = v;
+          parentQubit[e.to] = e.qubit;
+          bq.push(e.to);
+        }
+      }
+    }
+
+    const pathToBoundaryNodes = Array.from({ length: nZ }, () => []);
+    const pathToBoundaryQubits = Array.from({ length: nZ }, () => []);
+    for (let s = 0; s < nZ; s++) {
+      let cur = s;
+      pathToBoundaryNodes[s].push(cur);
+      while (cur < nZ) {
+        pathToBoundaryQubits[s].push(parentQubit[cur]);
+        cur = parentNode[cur];
+        pathToBoundaryNodes[s].push(cur);
+      }
+    }
+
+    function computeDefects(err) {
+      const defs = [];
+      for (const s of zStabs) {
+        let parity = 0;
+        for (const q of s.qubits) parity ^= err[q];
+        if (parity) defs.push(s.id);
+      }
+      return defs;
+    }
+
+    function decode(err) {
+      const defects = computeDefects(err);
+      const corr = new Uint8Array(numQubits);
+      const chains = [];
+      const k = defects.length;
+
+      if (k > 0) {
+        const n = 2 * k;
+        const cost = Array.from({ length: n }, () => new Array(n).fill(INF_COST));
+        for (let i = 0; i < k; i++) {
+          const ui = defects[i];
+          for (let j = i + 1; j < k; j++) {
+            const w = distInternal[ui][defects[j]];
+            cost[i][j] = cost[j][i] = w;
+          }
+          cost[i][k + i] = cost[k + i][i] = distBoundary[ui];
+          for (let j = i + 1; j < k; j++) {
+            cost[k + i][k + j] = cost[k + j][k + i] = 0;
+          }
+        }
+        const res = solveExactMWPM(cost);
+
+        for (let i = 0; i < k; i++) {
+          const partner = res.match[i];
+          const ui = defects[i];
+          if (partner >= k) {
+            const qs = pathToBoundaryQubits[ui];
+            for (const q of qs) corr[q] ^= 1;
+            chains.push({
+              isBoundary: true,
+              boundarySide: nearestBoundary[ui] === bLeft ? "left" : "right",
+              nodes: pathToBoundaryNodes[ui],
+              qubits: qs
+            });
+          } else if (i < partner) {
+            const uj = defects[partner];
+            const nodes = [ui];
+            const qs = [];
+            let cur = ui;
+            while (cur !== uj) {
+              const q = nextQubit[cur][uj];
+              corr[q] ^= 1;
+              qs.push(q);
+              cur = nextNode[cur][uj];
+              nodes.push(cur);
+            }
+            chains.push({ isBoundary: false, nodes, qubits: qs });
+          }
+        }
+      }
+
+      let parity = 0;
+      let exactCancel = true;
+      let corrWeight = 0;
+      for (let r = 0; r < d; r++) {
+        const q = r * d;
+        parity ^= (err[q] ^ corr[q]);
+      }
+      for (let q = 0; q < numQubits; q++) {
+        if (corr[q]) corrWeight++;
+        if (err[q] !== corr[q]) exactCancel = false;
+      }
+
+      return {
+        defects,
+        corr,
+        chains,
+        corrWeight,
+        logicalError: parity !== 0,
+        parity,
+        exactCancel
+      };
+    }
+
+    return { d, numQubits, zStabs, bLeft, bRight, computeDefects, decode };
+  }
+
+  // ===========================================================================
+  // 4. Interactive UI State & Rendering
+  // ===========================================================================
+  const state = {
+    d: 7,
+    code: null,
+    errors: null,
+    decoded: null,
+    noiseP: 0.08
+  };
+
+  const SVG_NS = "http://www.w3.org/2000/svg";
+  function el(tag, attrs = {}, parent = null) {
+    const node = document.createElementNS(SVG_NS, tag);
+    for (const [k, v] of Object.entries(attrs)) node.setAttribute(k, String(v));
+    if (parent) parent.appendChild(node);
+    return node;
+  }
+
+  function setDistance(d) {
+    state.d = d;
+    state.code = createSurfaceCode(d);
+    state.errors = new Uint8Array(d * d);
+    state.decoded = null;
+
+    document.querySelectorAll(".dist-btn").forEach(btn => {
+      const active = Number(btn.dataset.d) === d;
+      btn.className = active
+        ? "dist-btn px-3 py-1 rounded-lg text-xs font-bold transition bg-blue-600 text-white shadow-sm"
+        : "dist-btn px-3 py-1 rounded-lg text-xs font-bold transition hover:opacity-80";
+      btn.style.color = active ? "" : "var(--text-secondary)";
+    });
+
+    document.getElementById("highlightBadge").textContent = `Active: d=${d}`;
+    renderAll();
+  }
+
+  function stabCoords(s, d, padX, padY, cell) {
+    const cx = padX + (s.pc + 0.5) * cell;
+    let cy;
+    if (s.pr === -1) cy = padY - 0.36 * cell;
+    else if (s.pr === d - 1) cy = padY + (d - 1 + 0.36) * cell;
+    else cy = padY + (s.pr + 0.5) * cell;
+    return [cx, cy];
+  }
+
+  function renderLattice() {
+    const svg = document.getElementById("latticeSvg");
+    svg.innerHTML = "";
+
+    const { d, zStabs, bLeft } = state.code;
+    const defs = new Set(state.code.computeDefects(state.errors));
+    const W = 560, H = 520;
+    const cell = Math.min(370 / (d - 1), 110);
+    const gridW = (d - 1) * cell;
+    const padX = (W - gridW) / 2;
+    const padY = (H - gridW) / 2;
+
+    // Rough boundaries (Left & Right)
+    const leftBx = padX - 0.65 * cell;
+    const rightBx = padX + gridW + 0.65 * cell;
+    el("line", {
+      x1: leftBx, y1: padY - 0.15 * cell, x2: leftBx, y2: padY + gridW + 0.15 * cell,
+      stroke: "#ef4444", "stroke-width": 2.4, "stroke-dasharray": "6,5", opacity: 0.55
+    }, svg);
+    el("line", {
+      x1: rightBx, y1: padY - 0.15 * cell, x2: rightBx, y2: padY + gridW + 0.15 * cell,
+      stroke: "#ef4444", "stroke-width": 2.4, "stroke-dasharray": "6,5", opacity: 0.55
+    }, svg);
+
+    const lblL = el("text", {
+      x: leftBx - 16, y: H / 2, "text-anchor": "middle", "font-size": 11, "font-weight": 700,
+      fill: "#ef4444", transform: `rotate(-90 ${leftBx - 16} ${H / 2})`
+    }, svg);
+    lblL.textContent = "Rough X-Boundary (Left)";
+
+    const lblR = el("text", {
+      x: rightBx + 16, y: H / 2, "text-anchor": "middle", "font-size": 11, "font-weight": 700,
+      fill: "#ef4444", transform: `rotate(90 ${rightBx + 16} ${H / 2})`
+    }, svg);
+    lblR.textContent = "Rough X-Boundary (Right)";
+
+    const lblT = el("text", {
+      x: W / 2, y: padY - 0.72 * cell, "text-anchor": "middle", "font-size": 11, "font-weight": 700,
+      fill: "#3b82f6"
+    }, svg);
+    lblT.textContent = "Smooth Z-Boundary (Weight-2 Stabilizers)";
+
+    // X-stabilizer interior squares
+    for (let pr = 0; pr < d - 1; pr++) {
+      for (let pc = 0; pc < d - 1; pc++) {
+        if (((pr + pc) & 1) === 1) {
+          el("rect", {
+            x: padX + pc * cell, y: padY + pr * cell, width: cell, height: cell,
+            fill: "var(--x-plaq)", stroke: "var(--x-plaq-stroke)", "stroke-width": 1
+          }, svg);
+        }
+      }
+    }
+
+    // Z-stabilizer plaquettes
+    for (const s of zStabs) {
+      const isDef = defs.has(s.id);
+      const fill = isDef ? "var(--z-defect)" : "var(--z-plaq)";
+      const stroke = isDef ? "var(--z-defect-stroke)" : "var(--z-plaq-stroke)";
+      const sw = isDef ? 2.4 : 1.1;
+
+      if (s.pr >= 0 && s.pr <= d - 2) {
+        el("rect", {
+          x: padX + s.pc * cell, y: padY + s.pr * cell, width: cell, height: cell,
+          fill, stroke, "stroke-width": sw, rx: 2
+        }, svg);
+      } else if (s.pr === -1) {
+        const x0 = padX + s.pc * cell, x1 = x0 + cell, y0 = padY, r = cell / 2;
+        el("path", {
+          d: `M ${x0} ${y0} A ${r} ${r} 0 0 1 ${x1} ${y0} Z`,
+          fill, stroke, "stroke-width": sw
+        }, svg);
+      } else if (s.pr === d - 1) {
+        const x0 = padX + s.pc * cell, x1 = x0 + cell, y0 = padY + gridW, r = cell / 2;
+        el("path", {
+          d: `M ${x0} ${y0} A ${r} ${r} 0 0 0 ${x1} ${y0} Z`,
+          fill, stroke, "stroke-width": sw
+        }, svg);
+      }
+    }
+
+    // Matched MWPM paths (if decoded)
+    if (state.decoded && state.decoded.chains.length > 0) {
+      for (const ch of state.decoded.chains) {
+        const pts = [];
+        for (let i = 0; i < ch.nodes.length; i++) {
+          const node = ch.nodes[i];
+          if (node < zStabs.length) {
+            const [cx, cy] = stabCoords(zStabs[node], d, padX, padY, cell);
+            pts.push(`${cx.toFixed(1)},${cy.toFixed(1)}`);
+          } else {
+            const q = ch.qubits[ch.qubits.length - 1];
+            const qr = Math.floor(q / d), qc = q % d;
+            const qx = padX + qc * cell, qy = padY + qr * cell;
+            const bx = node === bLeft ? leftBx : rightBx;
+            pts.push(`${qx.toFixed(1)},${qy.toFixed(1)}`);
+            pts.push(`${bx.toFixed(1)},${qy.toFixed(1)}`);
+          }
+          if (i < ch.qubits.length && ch.nodes[i + 1] < zStabs.length) {
+            const q = ch.qubits[i];
+            const qr = Math.floor(q / d), qc = q % d;
+            pts.push(`${(padX + qc * cell).toFixed(1)},${(padY + qr * cell).toFixed(1)}`);
+          }
+        }
+        el("polyline", {
+          points: pts.join(" "),
+          fill: "none",
+          stroke: ch.isBoundary ? "#7c3aed" : "#0d9488",
+          "stroke-width": Math.max(3.2, Math.min(4.8, cell * 0.08)),
+          "stroke-linecap": "round",
+          "stroke-linejoin": "round",
+          opacity: 0.92
+        }, svg);
+      }
+    }
+
+    // Defect diamonds
+    const dSize = Math.max(6.5, Math.min(11, cell * 0.16));
+    for (const sid of defs) {
+      const [cx, cy] = stabCoords(zStabs[sid], d, padX, padY, cell);
+      el("polygon", {
+        points: `${cx},${cy - dSize} ${cx + dSize},${cy} ${cx},${cy + dSize} ${cx - dSize},${cy}`,
+        fill: "#f59e0b", stroke: "#78350f", "stroke-width": 1.6,
+        class: "defect-diamond"
+      }, svg);
+    }
+
+    // Interactive data qubits
+    const qRad = Math.max(8, Math.min(15, cell * 0.20));
+    const corr = state.decoded ? state.decoded.corr : null;
+    for (let r = 0; r < d; r++) {
+      for (let c = 0; c < d; c++) {
+        const q = r * d + c;
+        const x = padX + c * cell;
+        const y = padY + r * cell;
+        const isErr = state.errors[q] === 1;
+        const isCorr = corr ? corr[q] === 1 : false;
+
+        const grp = el("g", { class: "qubit-hit" }, svg);
+        grp.addEventListener("click", () => {
+          state.errors[q] ^= 1;
+          state.decoded = null;
+          renderAll();
+        });
+
+        // Larger invisible click target for effortless clicking
+        el("circle", { cx: x, cy: y, r: qRad + 5, fill: "transparent" }, grp);
+
+        if (isErr && isCorr) {
+          el("circle", {
+            cx: x, cy: y, r: qRad + 1.5, fill: "#ef4444", stroke: "#0f766e",
+            "stroke-width": 3.4, class: "qubit-ring"
+          }, grp);
+          const t = el("text", {
+            x, y: y + 0.5, "text-anchor": "middle", "dominant-baseline": "central",
+            fill: "#ffffff", "font-size": qRad * 1.05, "font-weight": 800
+          }, grp);
+          t.textContent = "X";
+        } else if (isErr) {
+          el("circle", {
+            cx: x, cy: y, r: qRad, fill: "#ef4444", stroke: "#7f1d1d",
+            "stroke-width": 2.0, class: "qubit-ring"
+          }, grp);
+          const t = el("text", {
+            x, y: y + 0.5, "text-anchor": "middle", "dominant-baseline": "central",
+            fill: "#ffffff", "font-size": qRad * 1.05, "font-weight": 800
+          }, grp);
+          t.textContent = "X";
+        } else if (isCorr) {
+          el("circle", {
+            cx: x, cy: y, r: qRad, fill: "#ccfbf1", stroke: "#0f766e",
+            "stroke-width": 2.6, class: "qubit-ring"
+          }, grp);
+          const t = el("text", {
+            x, y: y + 0.5, "text-anchor": "middle", "dominant-baseline": "central",
+            fill: "#0f766e", "font-size": qRad * 1.0, "font-weight": 800
+          }, grp);
+          t.textContent = "C";
+        } else {
+          el("circle", {
+            cx: x, cy: y, r: qRad * 0.72, fill: "var(--qubit-fill)", stroke: "var(--qubit-stroke)",
+            "stroke-width": 1.6, class: "qubit-ring"
+          }, grp);
+        }
+      }
+    }
+  }
+
+  function renderTelemetry() {
+    const { d, numQubits, zStabs } = state.code;
+    let errCount = 0;
+    for (let i = 0; i < numQubits; i++) if (state.errors[i]) errCount++;
+    const defs = state.code.computeDefects(state.errors);
+
+    document.getElementById("statErrors").textContent = String(errCount);
+    document.getElementById("statDefects").textContent = String(defs.length);
+    document.getElementById("statusMeta").textContent =
+      `d=${d} · ${numQubits}q · ${zStabs.length} Z-stabs · t=${(d - 1) / 2}`;
+
+    const banner = document.getElementById("statusBanner");
+    const statusText = document.getElementById("statusText");
+
+    if (!state.decoded) {
+      document.getElementById("statWeight").textContent = "—";
+      document.getElementById("statParity").textContent = "—";
+      banner.style.backgroundColor = "var(--bg-subtle)";
+      banner.style.borderColor = "var(--border-color)";
+      banner.style.color = "var(--text-primary)";
+      if (errCount === 0) {
+        statusText.textContent = "Lattice clean. Click data qubits or inject random noise, then run Exact MWPM.";
+      } else {
+        statusText.textContent =
+          `${errCount} X-error${errCount > 1 ? "s" : ""} injected → ${defs.length} Z-syndrome defect${defs.length === 1 ? "" : "s"} lit. Click "Decode (Exact MWPM)".`;
+      }
+    } else {
+      const dec = state.decoded;
+      document.getElementById("statWeight").textContent = String(dec.corrWeight);
+      document.getElementById("statParity").textContent = dec.parity === 0 ? "0 (Trivial)" : "1 (Logical X!)";
+
+      if (!dec.logicalError) {
+        banner.style.backgroundColor = "rgba(16, 185, 129, 0.14)";
+        banner.style.borderColor = "#10b981";
+        banner.style.color = "var(--text-primary)";
+        const kind = dec.exactCancel
+          ? "exact qubit cancellation"
+          : "stabilizer-equivalent degenerate recovery (E ⊕ C ∈ S_X)";
+        statusText.innerHTML =
+          `<strong class="text-emerald-600 dark:text-emerald-400">✓ Recovery Succeeded</strong> — Weight-${dec.corrWeight} MWPM (${kind}).`;
+      } else {
+        banner.style.backgroundColor = "rgba(239, 68, 68, 0.14)";
+        banner.style.borderColor = "#ef4444";
+        banner.style.color = "var(--text-primary)";
+        statusText.innerHTML =
+          `<strong class="text-red-600 dark:text-red-400">✗ Logical X Flip</strong> — Residual E ⊕ C formed a non-trivial left-to-right chain (weight-${dec.corrWeight} MWPM).`;
+      }
+    }
+  }
+
+  // ===========================================================================
+  // 5. Verified Log-Scale Threshold Curve SVG Chart
+  // ===========================================================================
+  function renderThresholdChart() {
+    const svg = document.getElementById("thresholdSvg");
+    const tooltip = document.getElementById("chartTooltip");
+    svg.innerHTML = "";
+
+    const W = 480, H = 340;
+    const m = { top: 20, right: 18, bottom: 44, left: 54 };
+    const pw = W - m.left - m.right;
+    const ph = H - m.top - m.bottom;
+
+    const pMin = 0.035, pMax = 0.135;
+    const logMin = Math.log10(0.0018), logMax = Math.log10(0.36);
+
+    const xOf = p => m.left + ((p - pMin) / (pMax - pMin)) * pw;
+    const yOf = pl => m.top + (1 - (Math.log10(Math.max(pl, 0.0018)) - logMin) / (logMax - logMin)) * ph;
+
+    // Shaded finite-size crossing region (9.5% - 10.3%)
+    el("rect", {
+      x: xOf(0.0945), y: m.top, width: xOf(0.1035) - xOf(0.0945), height: ph,
+      fill: "var(--thresh-band)"
+    }, svg);
+
+    // Horizontal log grid lines
+    const yTicks = [0.002, 0.005, 0.01, 0.02, 0.05, 0.1, 0.2, 0.3];
+    for (const yt of yTicks) {
+      const y = yOf(yt);
+      el("line", { x1: m.left, y1: y, x2: W - m.right, y2: y, stroke: "var(--chart-grid)", "stroke-width": 1 }, svg);
+      const t = el("text", {
+        x: m.left - 7, y: y + 3.5, "text-anchor": "end", "font-size": 10, fill: "var(--chart-axis)", class: "mono"
+      }, svg);
+      t.textContent = yt >= 0.1 ? yt.toFixed(1) : (yt >= 0.01 ? yt.toFixed(2) : yt.toFixed(3));
+    }
+
+    // Vertical grid lines
+    for (const xt of [0.04, 0.06, 0.08, 0.10, 0.12]) {
+      const x = xOf(xt);
+      el("line", { x1: x, y1: m.top, x2: x, y2: H - m.bottom, stroke: "var(--chart-grid)", "stroke-width": 1 }, svg);
+      const t = el("text", {
+        x, y: H - m.bottom + 16, "text-anchor": "middle", "font-size": 10, fill: "var(--chart-axis)", class: "mono"
+      }, svg);
+      t.textContent = `${(xt * 100).toFixed(0)}%`;
+    }
+
+    // Threshold vertical dashed line at 10.3%
+    el("line", {
+      x1: xOf(0.103), y1: m.top, x2: xOf(0.103), y2: H - m.bottom,
+      stroke: "#d97706", "stroke-width": 1.6, "stroke-dasharray": "5,4"
+    }, svg);
+    const thTxt = el("text", {
+      x: xOf(0.103) + 4, y: m.top + 12, "font-size": 9.5, "font-weight": 700, fill: "#d97706"
+    }, svg);
+    thTxt.textContent = "p_th ≈ 10.3%";
+
+    // Axes
+    el("line", { x1: m.left, y1: H - m.bottom, x2: W - m.right, y2: H - m.bottom, stroke: "var(--chart-axis)", "stroke-width": 1.2 }, svg);
+    el("line", { x1: m.left, y1: m.top, x2: m.left, y2: H - m.bottom, stroke: "var(--chart-axis)", "stroke-width": 1.2 }, svg);
+
+    const xLbl = el("text", {
+      x: m.left + pw / 2, y: H - 8, "text-anchor": "middle", "font-size": 11, "font-weight": 600, fill: "var(--text-secondary)"
+    }, svg);
+    xLbl.textContent = "Physical X-Error Rate p (%)";
+
+    const yLbl = el("text", {
+      x: 14, y: m.top + ph / 2, "text-anchor": "middle", "font-size": 11, "font-weight": 600, fill: "var(--text-secondary)",
+      transform: `rotate(-90 14 ${m.top + ph / 2})`
+    }, svg);
+    yLbl.textContent = "Logical Error Rate p_L (log)";
+
+    const colors = { 3: "#2563eb", 5: "#0891b2", 7: "#059669", 9: "#d97706", 11: "#dc2626" };
+
+    for (const d of VERIFIED_DATA.distances) {
+      const pts = VERIFIED_DATA.series[d];
+      const isSelected = d === state.d;
+      const col = colors[d];
+      const pathD = pts.map((pt, i) => `${i === 0 ? "M" : "L"} ${xOf(pt.p).toFixed(1)} ${yOf(pt.pl).toFixed(1)}`).join(" ");
+
+      el("path", {
+        d: pathD, fill: "none", stroke: col,
+        "stroke-width": isSelected ? 3.2 : 1.9,
+        opacity: isSelected ? 1.0 : 0.72
+      }, svg);
+
+      for (const pt of pts) {
+        const cx = xOf(pt.p), cy = yOf(pt.pl);
+        const dot = el("circle", {
+          cx, cy, r: isSelected ? 4.8 : 3.4,
+          fill: col, stroke: "#ffffff", "stroke-width": 1.1,
+          style: "cursor: pointer;"
+        }, svg);
+
+        dot.addEventListener("mouseenter", () => {
+          tooltip.innerHTML =
+            `<div class="font-bold" style="color:${col}">d = ${d} (${d * d} qubits)</div>` +
+            `<div>p = ${(pt.p * 100).toFixed(1)}% → p<sub>L</sub> = ${(pt.pl * 100).toFixed(2)}%</div>` +
+            `<div style="opacity:.8">95% CI: &plusmn;${(1.96 * pt.se * 100).toFixed(2)}% · avg defects: ${pt.def}</div>`;
+          tooltip.classList.remove("hidden");
+          const leftPct = Math.min(62, Math.max(4, (cx / W) * 100 + 3));
+          const topPct = Math.min(68, Math.max(4, (cy / H) * 100 - 12));
+          tooltip.style.left = `${leftPct}%`;
+          tooltip.style.top = `${topPct}%`;
+        });
+        dot.addEventListener("mouseleave", () => tooltip.classList.add("hidden"));
+      }
+    }
+
+    // Inline legend (top-left inside chart)
+    const lx = m.left + 10, ly = m.top + 8;
+    VERIFIED_DATA.distances.forEach((d, idx) => {
+      const yy = ly + idx * 15;
+      const isSel = d === state.d;
+      el("line", { x1: lx, y1: yy, x2: lx + 14, y2: yy, stroke: colors[d], "stroke-width": isSel ? 3.2 : 2 }, svg);
+      el("circle", { cx: lx + 7, cy: yy, r: isSel ? 3.4 : 2.5, fill: colors[d] }, svg);
+      const t = el("text", {
+        x: lx + 20, y: yy + 3.5, "font-size": 10,
+        "font-weight": isSel ? 700 : 500,
+        fill: isSel ? "var(--text-primary)" : "var(--text-secondary)",
+        class: "mono"
+      }, svg);
+      t.textContent = `d=${d} (${d * d}q)`;
+    });
+  }
+
+  function renderAll() {
+    renderLattice();
+    renderTelemetry();
+    renderThresholdChart();
+  }
+
+  // ===========================================================================
+  // 6. Wire Controls & Event Handlers
+  // ===========================================================================
+  document.querySelectorAll(".dist-btn").forEach(btn => {
+    btn.addEventListener("click", () => setDistance(Number(btn.dataset.d)));
+  });
+
+  const pSlider = document.getElementById("pSlider");
+  pSlider.addEventListener("input", () => {
+    const val = Number(pSlider.value);
+    state.noiseP = val / 100;
+    document.getElementById("pVal").textContent = `${val.toFixed(1)}%`;
+    document.getElementById("noiseBtnLabel").textContent = `${val % 1 === 0 ? val.toFixed(0) : val.toFixed(1)}%`;
+  });
+
+  document.getElementById("btnNoise").addEventListener("click", () => {
+    const nq = state.code.numQubits;
+    state.errors = new Uint8Array(nq);
+    for (let q = 0; q < nq; q++) {
+      if (Math.random() < state.noiseP) state.errors[q] = 1;
+    }
+    state.decoded = null;
+    renderAll();
+  });
+
+  document.getElementById("btnDecode").addEventListener("click", () => {
+    state.decoded = state.code.decode(state.errors);
+    renderAll();
+  });
+
+  document.getElementById("btnClear").addEventListener("click", () => {
+    state.errors = new Uint8Array(state.code.numQubits);
+    state.decoded = null;
+    renderAll();
+  });
+
+  document.getElementById("btnDemo").addEventListener("click", () => {
+    setDistance(7);
+    // Exact showcase pattern from C++ verification suite: (0,0), (1,3), (2,3), (4,1), (5,6)
+    const demoQubits = [0, 10, 17, 29, 41];
+    for (const q of demoQubits) state.errors[q] = 1;
+    state.decoded = state.code.decode(state.errors);
+    renderAll();
+  });
+
+  document.getElementById("themeToggle").addEventListener("click", () => {
+    const root = document.documentElement;
+    const current = root.getAttribute("data-theme");
+    const prefersDark = window.matchMedia("(prefers-color-scheme: dark)").matches;
+    const isDark = current ? current === "dark" : prefersDark;
+    root.setAttribute("data-theme", isDark ? "light" : "dark");
+    renderAll();
+  });
+
+  // Boot directly into the crisp d=7 degenerate recovery showcase!
+  document.getElementById("btnDemo").click();
+})();
+</script>
+</body>
+</html>
